@@ -2,16 +2,12 @@ name: SpaceBar
 options:
   bundleIdPrefix: com.spacebar
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "26.0"
   createIntermediateGroups: true
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MACOSX_DEPLOYMENT_TARGET: "14.0"
-packages:
-  SnapshotTesting:
-    url: https://github.com/pointfreeco/swift-snapshot-testing
-    from: 1.18.3
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
 targets:
   SpaceBar:
     type: application
@@ -63,17 +59,12 @@ targets:
     platform: macOS
     sources:
       - path: SpaceBarTests
-        excludes:
-          - "**/__Snapshots__/**"
-          - "**/*.png"
     dependencies:
       - target: SpaceBar
-      - package: SnapshotTesting
-        product: SnapshotTesting
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacebar.app.tests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GCC_TREAT_WARNINGS_AS_ERRORS: YES
-        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
