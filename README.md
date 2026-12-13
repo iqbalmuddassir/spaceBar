@@ -12,21 +12,27 @@ Developer machines fill up with regenerable junk: Xcode DerivedData, package cac
 
 ## What is SpaceBar
 
-- Shows free disk space in the menu bar as a colored pill (green/orange/red, thresholds configurable)
-- Scans known cache and cleanup locations and lists how much each can free, sorted by payoff
-- Tells you how long ago each target was actually touched — "Built 20 minutes ago", "Downloaded 40 days ago"
-- Pre-selects only what is old enough to be safe, and says why anything was held back
-- Reclaims everything you ticked in one press, after a confirmation that lists exactly what goes
-- Lets you review screenshots/recordings, downloaded installers (`.dmg`, `.pkg`, `.iso`), and project build folders (`node_modules`, `target`, `Pods`, `.venv`, etc.) item by item before deleting
-- Offers three panel layouts — Gauge (capacity meter), Ledger (compact list), Map (treemap by size/recency)
+- Shows free disk space in the menu bar as a colored pill (green, orange or red; thresholds are configurable)
+- Scans known cache and cleanup locations and groups them by what happens when you clean them:
+  - **Rebuilds itself**: caches your tools recreate on their own
+  - **Goes to the Trash**: your own files, such as archives, emulators and device backups. You can put them back
+  - **Permanent**: Docker images and volumes, Time Machine local snapshots, emptying the Trash. Never ticked for you
+- Tells you how long ago each item was last touched, such as "Built 20 minutes ago" or "Downloaded 40 days ago"
+- Ticks only old caches, and says why anything was held back
+- Cleans everything you ticked in one press, after a confirmation that shows what happens to each item
+- Warns you when the app that owns a cache, such as Xcode, is still open
+- Keeps a local history of every clean, with Put back for anything moved to the Trash
+- Lets you review screenshots and recordings, downloaded installers (`.dmg`, `.pkg`, `.iso`) and project build folders (`node_modules`, `target`, `Pods`, `.venv` and more) file by file. They go to the Trash
 
 Sizes use decimal GB (1 GB = 1,000³ bytes), same as System Settings → Storage.
 
 ## How it works
 
-SpaceBar runs as a menu-bar-only app (no Dock icon). Click the pill to open the panel. On open it scans cleanup targets under your home folder (and process temp), measures reclaimable size, and shows only targets that have something to free. Cleaning uses a path allowlist so deletes stay limited to approved cache locations, and sensitive targets ask for a stronger confirmation.
+SpaceBar runs only in the menu bar, with no Dock icon. Click the pill to open the panel. It scans cleanup targets under your home folder and the temporary folder, measures each one, and lists only the ones with something to free. Results less than a minute old are reused, so opening the panel again is instant.
 
-Project build folders are found by walking your home directory (skipping `Library`, `Pictures`, `Movies`, `Music`, `Applications`) and matching regenerable folder names against the project file that proves a tool owns them — e.g. `node_modules` next to `package.json`, `target` next to `Cargo.toml`, `.venv` containing `pyvenv.cfg`. Nothing is pre-ticked, and a delete guard re-checks every path before removing it.
+Every location comes from one table in `SpaceBar/Core/Targets/TargetCatalog.swift`, and nothing outside it is ever deleted. Before anything is removed, SpaceBar checks that the file is still the same one it scanned, so a folder swapped for a link after the scan is left alone. Command-line tools such as `docker` and `xcrun` run from fixed system paths with a time limit.
+
+Project build folders are found by walking your home directory (skipping `Library`, `Pictures`, `Movies`, `Music`, `Applications`) and matching regenerable folder names against the project file that proves a tool owns them, such as `node_modules` next to `package.json`, `target` next to `Cargo.toml`, `.venv` containing `pyvenv.cfg`. Nothing is ticked for you, and each folder goes to the Trash.
 
 Some cleanups need Full Disk Access; emptying Trash needs Automation access to Finder. When either is missing, SpaceBar shows a guided overlay with a link to System Settings.
 
@@ -41,9 +47,9 @@ Screenshots & recordings are matched by English-style filenames (`Screenshot…`
 1. Launch SpaceBar. The free-space pill appears in the menu bar.
 2. Click the pill to open the panel and wait for the first scan.
 3. Read the headline: how much you can recover, and what it costs.
-4. Adjust the ticks — rows touched recently are left off deliberately.
-5. Press **Clean selected**, review the confirmation list, and confirm.
-6. Use the refresh control to rescan after cleaning.
+4. Adjust the ticks. Items touched recently are left off on purpose.
+5. Press **Clean**, check what happens to each item, and confirm.
+6. Use **Put back** on the result screen or in History if you change your mind about anything that went to the Trash.
 
 ### Build from source
 
@@ -56,11 +62,11 @@ open build/Build/Products/Debug/SpaceBar.app
 
 Or open `SpaceBar.xcodeproj` in Xcode and run.
 
-Requires macOS 14+ and Xcode 15+ (Command Line Tools); [XcodeGen](https://github.com/yonaskolb/XcodeGen) to generate the project. Built with Swift, SwiftUI, and AppKit — no third-party runtime dependencies.
+Requires macOS 26 or later and Xcode 26 or later; [XcodeGen](https://github.com/yonaskolb/XcodeGen) to generate the project. Built with Swift, SwiftUI and AppKit, with no third-party dependencies.
 
 ## How to contribute
 
-Contributions are welcome — bug reports, feature ideas, and pull requests alike.
+Contributions are welcome: bug reports, feature ideas, and pull requests alike.
 
 1. Fork the repo and create a branch off `main`.
 2. Make your change, following the build steps above.
@@ -74,7 +80,7 @@ Contributions are welcome — bug reports, feature ideas, and pull requests alik
 
 4. Open a PR describing what changed and why.
 
-Snapshot tests cover the panel and menu bar pill across three free-space levels (good/low/critical); references live in `SpaceBarTests/__Snapshots__/`. If your change affects the UI, update the snapshots rather than leaving them failing.
+Unit tests cover the delete guard, target discovery, cleaning and selection logic, history and the menu bar pill. The models take a `CleanupEngine`, so tests use a fake engine and never touch real caches.
 
 Found a bug or have an idea? Open an issue.
 
