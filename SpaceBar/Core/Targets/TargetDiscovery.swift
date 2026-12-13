@@ -82,16 +82,17 @@ final class DiscoveryContext {
     func cacheSweep(excluding claimed: Set<String>) -> [URL] {
         contents(of: caches).filter { url in
             let name = url.lastPathComponent
+            let path = url.standardizedFileURL.path
             return !name.hasPrefix(".")
                 && !name.hasPrefix("com.apple.")
                 && !TargetCatalog.sweepSkippedNames.contains(name)
-                && !claimed.contains(url.standardizedFileURL.path)
+                && !claimed.contains { $0 == path || $0.hasPrefix(path + "/") }
         }
     }
 
     private func constrained(_ url: URL, requiring component: String) -> URL? {
         let standardized = url.standardizedFileURL
-        let hasComponent = standardized.pathComponents.contains { $0.lowercased().contains(component) }
+        let hasComponent = standardized.pathComponents.contains { $0.lowercased() == component.lowercased() }
         guard hasComponent, DeleteGuard.isEligibleRoot(standardized, home: home, temporaryDirectory: temporaryDirectory)
         else { return nil }
         return standardized

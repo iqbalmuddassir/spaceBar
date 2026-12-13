@@ -118,6 +118,59 @@ final class CleanupModelTests: XCTestCase {
         XCTAssertEqual(model.outcome?.failures, [])
     }
 
+    func testEmptyTrashRunsBeforeItemsAreMovedToTheTrash() {
+        let rows = [
+            CleanupRow(target: .fixture("archives", tier: .trash), measurement: TargetSize(bytes: 1)),
+            CleanupRow(
+                target: .fixture("empty-trash", tier: .permanent, payload: .command(.emptyTrash)),
+                measurement: TargetSize(bytes: 1)
+            ),
+            CleanupRow(target: .fixture("cache"), measurement: TargetSize(bytes: 1))
+        ]
+
+        XCTAssertEqual(CleanupModel.ordered(rows).map(\.id), ["empty-trash", "archives", "cache"])
+    }
+
+    func testRetryAfterAFolderChangedUsesAFreshScanOfIt() async {
+        let engine = FakeEngine(targets: [.fixture("cache")], sizes: ["cache": size(100, daysAgo: 90)])
+        engine.setReport(CleanReport(failedCount: 1, problem: .changedSinceScan), for: "cache")
+        let model = await scanned(engine)
+        await model.clean(includingPermanent: false)
+        let discoveries = engine.discoverCount
+        engine.setReport(CleanReport(freedBytes: 100), for: "cache")
+
+        await model.retryFailures()
+
+        XCTAssertEqual(engine.discoverCount, discoveries + 1)
+        XCTAssertEqual(model.outcome?.failures, [])
+    }
+
+    func testPutBackFromHistoryUpdatesTheResultScreen() async throws {
+        let item = TrashedItem(original: URL(fileURLWithPath: "/a"), trashed: URL(fileURLWithPath: "/b"), bytes: 10)
+        let engine = FakeEngine(
+            targets: [.fixture("archives", tier: .trash)],
+            sizes: ["archives": size(10, daysAgo: 90)]
+        )
+        engine.setReport(CleanReport(trashed: [item]), for: "archives")
+        let app = AppModel(
+            engine: engine,
+            settings: settings,
+            disk: DiskMonitor(read: { nil }),
+            history: history,
+            now: { [clock] in clock.now }
+        )
+        app.cleanup.scan()
+        await app.cleanup.waitForScan()
+        try app.cleanup.toggle(XCTUnwrap(app.cleanup.rows.first))
+        await app.cleanup.clean(includingPermanent: false)
+        XCTAssertEqual(app.cleanup.outcome?.trashed, [item])
+
+        try await app.putBack(XCTUnwrap(history.entries.first))
+
+        XCTAssertEqual(app.cleanup.outcome?.trashed, [])
+        XCTAssertEqual(history.entries.first?.trashed, [])
+    }
+
     func testOpeningThePanelReusesFreshResults() async {
         let engine = FakeEngine(targets: [.fixture("cache")], sizes: ["cache": size(1, daysAgo: 1)])
         let model = await scanned(engine)
@@ -176,6 +229,44 @@ final class StateTests: XCTestCase {
         let reloaded = CleanHistory(fileURL: file)
         XCTAssertEqual(reloaded.entries.count, CleanHistory.limit)
         XCTAssertEqual(reloaded.totalBytes, UInt64(CleanHistory.limit) * 10)
+    }
+
+    func testStaleDaysStaysInRange() {
+        let settings = AppSettings.inMemory()
+        settings.staleDays = 0
+        XCTAssertEqual(settings.staleDays, AppSettings.staleDayRange.lowerBound)
+        settings.staleDays = 5000
+        XCTAssertEqual(settings.staleDays, AppSettings.staleDayRange.upperBound)
+    }
+
+    func testReviewScanDropsFilesThatAreGoneByTheTimeItFinishes() async throws {
+        let home = try TemporaryHome()
+        let kept = try home.file("Desktop/Screenshot 1.png")
+        let moved = try home.file("Desktop/Screenshot 2.png")
+        let engine = FakeEngine(targets: [], sizes: [:])
+        engine.reviewFiles = [kept, moved].map {
+            ReviewableFile(url: $0, kind: .screenshot, byteSize: 4096, modified: .now)
+        }
+        try FileManager.default.removeItem(at: moved)
+        let review = ReviewModel(
+            category: .screenshotsAndRecordings,
+            engine: engine,
+            history: CleanHistory(fileURL: nil)
+        )
+
+        review.scan()
+        await review.waitForScan()
+
+        XCTAssertEqual(review.files.map(\.url), [kept])
+    }
+
+    func testTrashMessagesSayWhatHappened() {
+        XCTAssertEqual(ReviewModel.trashMessage(moved: 1, failed: 0), "Moved 1 item to the Trash.")
+        XCTAssertTrue(ReviewModel.trashMessage(moved: 0, failed: 2).hasPrefix("Nothing was moved."))
+        XCTAssertEqual(
+            ReviewModel.trashMessage(moved: 2, failed: 1),
+            "Moved 2 items to the Trash. 1 item changed since the scan and stayed where they were."
+        )
     }
 
     func testCriticalStaysBelowWarning() {

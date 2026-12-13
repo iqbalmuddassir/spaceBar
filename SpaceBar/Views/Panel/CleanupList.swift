@@ -26,10 +26,15 @@ struct CleanupList: View {
             ForEach(DeleteTier.allCases, id: \.self) { tier in
                 section(tier)
             }
-            if cleanup.visibleRows.isEmpty, model.activeReviews.allSatisfy(\.files.isEmpty), !cleanup.isScanning {
+            if isEmpty {
                 EmptyState()
             }
         }
+    }
+
+    private var isEmpty: Bool {
+        cleanup.visibleRows.isEmpty && !cleanup.isScanning
+            && model.activeReviews.allSatisfy { $0.files.isEmpty && !$0.isScanning }
     }
 
     @ViewBuilder
@@ -53,6 +58,7 @@ struct CleanupRowView: View {
     let row: CleanupRow
 
     var body: some View {
+        let caption = caption
         Toggle(isOn: Binding(get: { model.cleanup.isSelected(row) }, set: { _ in model.cleanup.toggle(row) })) {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {

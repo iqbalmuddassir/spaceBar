@@ -188,8 +188,8 @@ struct Cleaner {
                 return CleanReport(failedCount: 1, problem: .needsAutomation)
             }
             let report = clean([trash], tier: .rebuilds)
-            return report
-                .problem == .needsFullDiskAccess ? CleanReport(failedCount: 1, problem: .needsAutomation) : report
+            guard report.problem == .needsFullDiskAccess else { return report }
+            return CleanReport(failedCount: 1, problem: .needsAutomation)
         }
     }
 }

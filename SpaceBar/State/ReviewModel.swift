@@ -90,7 +90,7 @@ final class ReviewModel: Identifiable {
         scanTask = Task {
             let found = await engine.scan(category)
             guard !Task.isCancelled else { return }
-            files = found
+            files = found.filter { FileIdentity($0.url) == $0.identity }
             selection.formIntersection(found.map(\.id))
             lastScan = now()
             isScanning = false
@@ -103,19 +103,31 @@ final class ReviewModel: Identifiable {
 
     func clear() {
         scanTask?.cancel()
+        dismissMessage()
         files = []
         selection = []
         isScanning = false
         lastScan = nil
     }
 
+    func forgetTrashed(_ items: Set<TrashedItem>) {
+        lastTrashed.removeAll(where: items.contains)
+    }
+
+    func dismissMessage() {
+        message = nil
+        putBackFailed = false
+    }
+
     func toggle(_ file: ReviewableFile) {
+        dismissMessage()
         if selection.remove(file.id) == nil {
             selection.insert(file.id)
         }
     }
 
     func toggleAllVisible() {
+        dismissMessage()
         let visible = visibleFiles.map(\.id)
         if allVisibleSelected {
             selection.subtract(visible)
@@ -125,6 +137,7 @@ final class ReviewModel: Identifiable {
     }
 
     func selectOlderThan(days: Int) {
+        dismissMessage()
         let cutoff = now().addingTimeInterval(-Double(days) * RelativeAge.day)
         selection = Set(visibleFiles.filter { $0.modified < cutoff }.map(\.id))
     }
@@ -145,10 +158,19 @@ final class ReviewModel: Identifiable {
         putBackFailed = false
         isTrashing = false
         history.record(HistoryEntry(date: now(), freedBytes: 0, names: [category.title], trashed: trashed))
-        let failed = chosen.count - trashed.count
-        message = failed == 0
-            ? "Moved \(trashed.count) \(trashed.count == 1 ? "item" : "items") to the Trash."
-            : "Moved \(trashed.count) to the Trash. \(failed) changed since the scan and were left alone."
+        message = Self.trashMessage(moved: trashed.count, failed: chosen.count - trashed.count)
+    }
+
+    static func trashMessage(moved: Int, failed: Int) -> String {
+        let items = { (count: Int) in count == 1 ? "1 item" : "\(count) items" }
+        if failed == 0 {
+            return "Moved \(items(moved)) to the Trash."
+        }
+        if moved == 0 {
+            return "Nothing was moved. These files changed since the scan. Rescan, then try again."
+        }
+        let stayed = "\(items(failed)) changed since the scan and stayed where they were."
+        return "Moved \(items(moved)) to the Trash. \(stayed)"
     }
 
     func putBack() async {

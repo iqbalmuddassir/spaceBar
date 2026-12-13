@@ -37,7 +37,13 @@ final class AppSettings {
     }
 
     var staleDays: Int {
-        didSet { defaults.set(staleDays.clamped(to: Self.staleDayRange), forKey: "staleDays") }
+        didSet {
+            let clamped = staleDays.clamped(to: Self.staleDayRange)
+            if clamped != staleDays {
+                staleDays = clamped
+            }
+            defaults.set(clamped, forKey: "staleDays")
+        }
     }
 
     var rescanOnOpen: Bool {
@@ -73,7 +79,10 @@ final class AppSettings {
     }
 
     static func inMemory() -> AppSettings {
-        AppSettings(defaults: UserDefaults(suiteName: "SpaceBar.inMemory.\(UUID().uuidString)") ?? .standard)
+        let suite = "SpaceBar.inMemory"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defaults.removePersistentDomain(forName: suite)
+        return AppSettings(defaults: defaults)
     }
 
     var staleInterval: TimeInterval {

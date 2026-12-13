@@ -253,6 +253,15 @@ struct PrimaryAction: View {
             }
             .buttonStyle(.glass)
             .controlSize(.large)
+        } else if !cleanup.rows(in: .trash).isEmpty {
+            Button {
+                cleanup.setAllSelected(true)
+            } label: {
+                Text("Select your files · \(ByteFormatting.string(from: cleanup.bytes(in: .trash)))")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
         } else {
             Button {
                 model.rescanEverything()

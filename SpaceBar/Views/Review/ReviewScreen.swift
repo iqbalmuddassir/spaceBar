@@ -5,6 +5,7 @@ struct ReviewScreen: View {
     @Bindable var review: ReviewModel
 
     var body: some View {
+        let visible = review.visibleFiles
         VStack(spacing: 0) {
             ScreenHeader(title: review.category.title, subtitle: subtitle, onBack: showMain, trailing: {
                 IconButton(systemImage: "arrow.clockwise", label: "Rescan", isBusy: review.isScanning) {
@@ -13,12 +14,12 @@ struct ReviewScreen: View {
                 .disabled(review.isTrashing)
             })
             toolbar
-            if review.visibleFiles.isEmpty {
+            if visible.isEmpty {
                 emptyState
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(review.visibleFiles) { file in
+                        ForEach(visible) { file in
                             ReviewFileRow(file: file, isSelected: review.selection.contains(file.id)) {
                                 review.toggle(file)
                             } onReveal: {

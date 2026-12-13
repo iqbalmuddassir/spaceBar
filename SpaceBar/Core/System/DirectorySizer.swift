@@ -2,25 +2,24 @@ import Foundation
 
 enum DirectorySizer {
     static func size(of urls: [URL]) -> UInt64 {
-        guard urls.count > 1 else { return urls.first.map(size(of:)) ?? 0 }
-        var totals = [UInt64](repeating: 0, count: urls.count)
-        totals.withUnsafeMutableBufferPointer { buffer in
-            DispatchQueue.concurrentPerform(iterations: urls.count) { index in
-                buffer[index] = size(of: urls[index])
+        var directories: [URL] = []
+        var total: UInt64 = 0
+        for url in urls {
+            switch FileIdentity(url)?.kind {
+            case .directory: directories.append(url)
+            case .file: total += allocatedSize(url)
+            default: break
             }
         }
-        return totals.reduce(0, +)
+        guard !directories.isEmpty else { return total }
+        if let measured = diskUsage(directories) {
+            return total + measured
+        }
+        return total + directories.reduce(0) { $0 + enumeratedSize($1) }
     }
 
     static func size(of url: URL) -> UInt64 {
-        switch FileIdentity(url)?.kind {
-        case .directory:
-            diskUsage(url) ?? enumeratedSize(url)
-        case .file:
-            allocatedSize(url)
-        default:
-            0
-        }
+        size(of: [url])
     }
 
     static func newestModification(in urls: [URL], sampleLimit: Int = 400) -> Date? {
@@ -59,13 +58,14 @@ enum DirectorySizer {
         return UInt64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
     }
 
-    private static func diskUsage(_ url: URL) -> UInt64? {
-        let output = Subprocess.run("/usr/bin/du", ["-sk", url.path], timeout: 300)
-        guard output.succeeded,
-              let field = output.stdout.split(whereSeparator: { $0 == "\t" || $0 == " " }).first,
-              let kilobytes = UInt64(field)
-        else { return nil }
-        return kilobytes * 1024
+    private static func diskUsage(_ urls: [URL]) -> UInt64? {
+        let output = Subprocess.run("/usr/bin/du", ["-sk", "--"] + urls.map(\.path), timeout: 300)
+        guard !output.timedOut, output != .notLaunched else { return nil }
+        let kilobytes = output.stdout.split(separator: "\n").compactMap { line in
+            line.split(whereSeparator: { $0 == "\t" || $0 == " " }).first.flatMap { UInt64($0) }
+        }
+        guard !kilobytes.isEmpty else { return nil }
+        return kilobytes.reduce(0, +) * 1024
     }
 
     private static func enumeratedSize(_ url: URL) -> UInt64 {

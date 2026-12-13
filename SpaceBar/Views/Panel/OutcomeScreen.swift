@@ -38,9 +38,7 @@ struct OutcomeScreen: View {
             Text("Cleaned \(outcome.cleanedCount) of \(outcome.attempted) \(outcome.attempted == 1 ? "item" : "items")")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(outcome.freedBytes > 0 || outcome.trashed.isEmpty
-                ? "Freed \(ByteFormatting.string(from: outcome.freedBytes))"
-                : "Moved \(ByteFormatting.string(from: outcome.trashedBytes)) to the Trash")
+            Text(headline(outcome))
                 .font(.largeTitle.weight(.bold))
                 .contentTransition(.numericText())
             if let snapshot = model.disk.snapshot {
@@ -91,6 +89,16 @@ struct OutcomeScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(.blue.opacity(0.1), in: .rect(cornerRadius: 12))
+    }
+
+    private func headline(_ outcome: CleanOutcome) -> String {
+        if outcome.freedBytes > 0 {
+            return "Freed \(ByteFormatting.string(from: outcome.freedBytes))"
+        }
+        if !outcome.trashed.isEmpty {
+            return "Moved \(ByteFormatting.string(from: outcome.trashedBytes)) to the Trash"
+        }
+        return outcome.cleanedCount > 0 ? "Cleaned" : "Nothing was cleaned"
     }
 
     private func retryLabel(_ failures: [CleanOutcome.Failure]) -> String {

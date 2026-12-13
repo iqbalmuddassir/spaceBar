@@ -67,6 +67,10 @@ final class StatusItemController: NSObject {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.contentView = hosting
+        panel.onCancel = { [weak self] in
+            guard let self, !model.blocksDismiss else { return }
+            closePanel()
+        }
 
         let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let visible = (buttonWindow.screen ?? NSScreen.main)?.visibleFrame ?? .zero
@@ -107,7 +111,13 @@ final class StatusItemController: NSObject {
 }
 
 private final class KeyPanel: NSPanel {
+    var onCancel: () -> Void = { }
+
     override var canBecomeKey: Bool {
         true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel()
     }
 }

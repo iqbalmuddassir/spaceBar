@@ -37,10 +37,11 @@ enum DeleteGuard {
 
     static func validate(_ item: URL, inside root: GuardedPath) throws {
         let itemPath = item.standardizedFileURL.path
-        guard itemPath == root.url.path || itemPath.hasPrefix(root.url.path + "/") else {
+        let rootPath = root.url.standardizedFileURL.path
+        guard itemPath == rootPath || itemPath.hasPrefix(rootPath + "/") else {
             throw Refusal.outsideTarget
         }
-        guard FileIdentity(item) != nil else {
+        guard FileIdentity(root.url) == root.identity, FileIdentity(item) != nil else {
             throw Refusal.changedSinceScan
         }
     }

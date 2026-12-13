@@ -78,19 +78,18 @@ enum SystemCommands {
         }
     }
 
-    static func localSnapshotBytes() -> UInt64 {
+    static func localSnapshots() -> (count: Int, purgeableBytes: UInt64) {
         let output = Subprocess.run("/usr/bin/tmutil", ["listlocalsnapshots", "/"], timeout: 15)
-        guard output.succeeded, output.stdout.contains("com.apple.TimeMachine") else { return 0 }
-        let keys: Set<URLResourceKey> = [
-            .volumeAvailableCapacityForOpportunisticUsageKey,
-            .volumeAvailableCapacityForImportantUsageKey
-        ]
+        guard output.succeeded else { return (0, 0) }
+        let count = output.stdout.split(separator: "\n").filter { $0.hasPrefix("com.apple.TimeMachine") }.count
+        guard count > 0 else { return (0, 0) }
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
         guard let values = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys),
-              let opportunistic = values.volumeAvailableCapacityForOpportunisticUsage,
+              let available = values.volumeAvailableCapacity,
               let important = values.volumeAvailableCapacityForImportantUsage,
-              opportunistic > important
-        else { return 0 }
-        return UInt64(opportunistic - important)
+              important > Int64(available)
+        else { return (count, 0) }
+        return (count, UInt64(important - Int64(available)))
     }
 
     static func trashSize() -> TargetSize {

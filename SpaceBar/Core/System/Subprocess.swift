@@ -42,12 +42,16 @@ enum Subprocess {
         let timedOut = exited.wait(timeout: .now() + timeout) == .timedOut
         if timedOut {
             process.terminate()
-            _ = exited.wait(timeout: .now() + 2)
+            if exited.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + 1)
+            }
         }
+        let wait: TimeInterval = timedOut ? 0.2 : 2
         return ProcessOutput(
             status: timedOut ? -1 : process.terminationStatus,
-            stdout: output.text(),
-            stderr: errors.text(),
+            stdout: output.text(waitingUpTo: wait),
+            stderr: errors.text(waitingUpTo: wait),
             timedOut: timedOut
         )
     }
@@ -69,8 +73,8 @@ private final class PipeReader: @unchecked Sendable {
         }
     }
 
-    func text() -> String {
-        guard finished.wait(timeout: .now() + 2) == .success else { return "" }
+    func text(waitingUpTo seconds: TimeInterval) -> String {
+        guard finished.wait(timeout: .now() + seconds) == .success else { return "" }
         return (String(bytes: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
