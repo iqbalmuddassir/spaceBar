@@ -146,11 +146,22 @@ struct Pill: Equatable {
                 accent.withAlphaComponent(0.2).setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
             }
-            let textColor: NSColor = isSolid ? (fraction > 0.45 ? .white : .labelColor) : accent
-            label.draw(
-                at: NSPoint(x: (width - textSize.width) / 2, y: (height - textSize.height) / 2 - 0.5),
-                withAttributes: [.font: font, .foregroundColor: textColor]
-            )
+            let origin = NSPoint(x: (width - textSize.width) / 2, y: (height - textSize.height) / 2 - 0.5)
+            guard isSolid else {
+                label.draw(at: origin, withAttributes: [.font: font, .foregroundColor: accent])
+                return true
+            }
+            let filled = max(height, width * fraction)
+            let parts: [(NSRect, NSColor)] = [
+                (NSRect(x: 0, y: 0, width: filled, height: height), .white),
+                (NSRect(x: filled, y: 0, width: width - filled, height: height), .labelColor)
+            ]
+            for (clip, color) in parts where clip.width > 0 {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: clip).addClip()
+                label.draw(at: origin, withAttributes: [.font: font, .foregroundColor: color])
+                NSGraphicsContext.restoreGraphicsState()
+            }
             return true
         }
         image.isTemplate = false

@@ -15,6 +15,7 @@ final class AppModel {
 
     var screen: Screen = .main
     var showPrimer = false
+    private(set) var historyNotice: String?
     let settings: AppSettings
     let disk: DiskMonitor
     let history: CleanHistory
@@ -80,6 +81,8 @@ final class AppModel {
 
     func panelClosed() {
         screen = .main
+        historyNotice = nil
+        reviews.forEach { $0.dismissMessage() }
         cleanup.isConfirming = false
         if !cleanup.isCleaning {
             cleanup.outcome = nil
@@ -100,8 +103,30 @@ final class AppModel {
 
     func putBack(_ entry: HistoryEntry) async {
         let restored = await cleanup.engine.putBack(entry.trashed)
-        history.removeTrashed(Set(restored))
+        let gone = entry.trashed.filter { !FileManager.default.fileExists(atPath: $0.trashed.path) }
+        let handled = Set(restored + gone)
+        history.removeTrashed(handled)
+        cleanup.forgetTrashed(handled)
+        reviews.forEach { $0.forgetTrashed(handled) }
+        let missed = entry.trashed.count - restored.count
+        historyNotice = switch (restored.count, missed) {
+        case (_, 0): nil
+        case (0, _): "These items are no longer in the Trash, so they could not be put back."
+        default: "Put back \(restored.count) of \(entry.trashed.count). The rest are no longer in the Trash."
+        }
         rescanEverything()
+    }
+
+    func applyScanningChanges() {
+        cleanup.markStale()
+        cleanup.refreshIfStale(maxAge: Self.freshness)
+        for review in reviews {
+            if !settings.isIncluded(review.category.settingsID) {
+                review.clear()
+            } else if review.lastScan == nil, !review.isScanning {
+                review.scan()
+            }
+        }
     }
 
     func finishPrimer() {

@@ -76,7 +76,8 @@ struct ConfirmSheet: View {
     private func buttons(_ selection: [CleanupRow]) -> some View {
         let permanent = selection.filter { $0.target.tier == .permanent }
         let others = selection.filter { $0.target.tier != .permanent }
-        let includesPermanent = acknowledgesPermanent || others.isEmpty
+        let includesPermanent = acknowledgesPermanent
+        let needsAcknowledgement = others.isEmpty && !acknowledgesPermanent
         VStack(spacing: 8) {
             Button {
                 Task { await cleanup.clean(includingPermanent: includesPermanent) }
@@ -87,6 +88,7 @@ struct ConfirmSheet: View {
             .tint(others.isEmpty ? .red : .accentColor)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
+            .disabled(needsAcknowledgement)
             Button {
                 cleanup.isConfirming = false
             } label: {
@@ -100,7 +102,9 @@ struct ConfirmSheet: View {
 
     private func primaryLabel(permanent: [CleanupRow], others: [CleanupRow]) -> String {
         if others.isEmpty {
-            return "Delete \(Self.bytes(permanent)) permanently"
+            return acknowledgesPermanent
+                ? "Delete \(Self.bytes(permanent)) permanently"
+                : "Tick the box above to delete"
         }
         if permanent.isEmpty || acknowledgesPermanent {
             return "Clean \(Self.bytes(permanent + others))"

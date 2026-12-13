@@ -8,6 +8,14 @@ struct HistoryScreen: View {
             ScreenHeader(title: "History", subtitle: subtitle) {
                 model.screen = .main
             }
+            if let notice = model.historyNotice {
+                Text(notice)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(.orange.opacity(0.12), in: .rect(cornerRadius: 12))
+                    .padding(.horizontal, Panel.inset)
+            }
             ScrollView {
                 RecentHistory(limit: nil)
                     .padding(Panel.inset)
@@ -63,7 +71,7 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.date.formatted(.relative(presentation: .named))).fontWeight(.semibold)
+                Text(when).fontWeight(.semibold)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 8)
@@ -77,6 +85,11 @@ private struct HistoryRow: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    private var when: String {
+        let text = entry.date.formatted(.relative(presentation: .named))
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     private var detail: String {

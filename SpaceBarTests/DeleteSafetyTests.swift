@@ -98,6 +98,41 @@ final class DeleteSafetyTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path), [])
     }
 
+    func testItemIsRefusedWhenItsFolderIsReplacedAfterListing() throws {
+        let home = try TemporaryHome()
+        let cache = try home.directory("Library/Caches/Tool")
+        let item = try home.file("Library/Caches/Tool/blob")
+        let root = try XCTUnwrap(GuardedPath(cache))
+        XCTAssertNoThrow(try DeleteGuard.validate(item, inside: root))
+
+        try FileManager.default.removeItem(at: cache)
+        try home.file("Library/Caches/Tool/blob")
+
+        XCTAssertThrowsError(try DeleteGuard.validate(item, inside: root))
+    }
+
+    func testPutBackOnlyTrustsItemsInATrashFolder() {
+        XCTAssertTrue(LiveCleanupEngine.isInTrash(URL(fileURLWithPath: "/Users/a/.Trash/App.xcarchive")))
+        XCTAssertTrue(LiveCleanupEngine.isInTrash(URL(fileURLWithPath: "/Volumes/Disk/.Trashes/501/x")))
+        XCTAssertFalse(LiveCleanupEngine.isInTrash(URL(fileURLWithPath: "/Users/a/Documents/x")))
+        XCTAssertFalse(LiveCleanupEngine.isInTrash(URL(fileURLWithPath: "/Users/a/.Trash/../Documents/x")))
+    }
+
+    func testBatchSizingMatchesEachFolderMeasuredAlone() throws {
+        let home = try TemporaryHome()
+        let first = try home.directory("a")
+        let second = try home.directory("b")
+        try home.file("a/one", bytes: 200_000)
+        try home.file("b/two", bytes: 300_000)
+        let file = try home.file("c", bytes: 100_000)
+
+        let together = DirectorySizer.size(of: [first, second, file])
+        let apart = DirectorySizer.size(of: first) + DirectorySizer.size(of: second) + DirectorySizer.size(of: file)
+
+        XCTAssertEqual(together, apart)
+        XCTAssertGreaterThanOrEqual(together, 600_000)
+    }
+
     func testReadOnlyTreesAreRemoved() throws {
         let home = try TemporaryHome()
         let module = try home.directory("go/pkg/mod/example.com/lib@v1")

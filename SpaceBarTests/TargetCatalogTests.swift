@@ -53,7 +53,7 @@ final class TargetCatalogTests: XCTestCase {
     func testEnvironmentOverrideMustNameTheTool() throws {
         let home = try TemporaryHome()
         let documents = try home.directory("Documents")
-        let uv = try home.directory("custom/uv-cache")
+        let uv = try home.directory("custom/uv")
         let fallback = home.url.appendingPathComponent(".cache/uv")
 
         let hostile = DiscoveryContext(
@@ -69,6 +69,43 @@ final class TargetCatalogTests: XCTestCase {
 
         XCTAssertEqual(hostile.environmentDirectory("UV_CACHE_DIR", requiring: "uv", fallback: fallback), fallback)
         XCTAssertEqual(honest.environmentDirectory("UV_CACHE_DIR", requiring: "uv", fallback: fallback).path, uv.path)
+    }
+
+    func testToolFolderMustBeNamedExactlyNotJustContainTheName() throws {
+        let home = try TemporaryHome()
+        let userHome = try home.directory("yuvraj")
+        let projects = try home.directory("yuvraj/Projects")
+        let fallback = userHome.appendingPathComponent(".cache/uv")
+        let context = DiscoveryContext(
+            home: userHome,
+            temporaryDirectory: home.temporaryDirectory,
+            environment: ["UV_CACHE_DIR": projects.path]
+        )
+
+        XCTAssertEqual(context.environmentDirectory("UV_CACHE_DIR", requiring: "uv", fallback: fallback), fallback)
+    }
+
+    func testCacheSweepLeavesFoldersThatHoldAnotherTarget() throws {
+        let home = try TemporaryHome()
+        let captures = try home.directory("Library/Caches/Google/AndroidStudio2026.1/captures")
+        try home.file("Library/Caches/Google/AndroidStudio2026.1/captures/trace.hprof")
+        try home.file("Library/Caches/com.example.tool/blob")
+        let definitions = [
+            TargetDefinition(id: "sweep", name: "Sweep", note: "", category: .general, source: .cacheSweep),
+            TargetDefinition(
+                id: "captures",
+                name: "Captures",
+                note: "",
+                category: .android,
+                tier: .trash,
+                source: .paths { _ in [captures] }
+            )
+        ]
+
+        let targets = try TargetDiscovery.discover(definitions, in: home.context())
+
+        let sweep = try XCTUnwrap(targets.first { $0.id == "sweep" })
+        XCTAssertEqual(sweep.paths.map(\.url.lastPathComponent), ["com.example.tool"])
     }
 }
 
@@ -112,6 +149,13 @@ final class SystemParsingTests: XCTestCase {
         XCTAssertTrue(output.timedOut)
         XCTAssertFalse(output.succeeded)
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+    }
+
+    func testSubprocessKillsAToolThatIgnoresTerminate() {
+        let started = Date()
+        let output = Subprocess.run("/bin/sh", ["-c", "trap '' TERM; sleep 20"], timeout: 0.3)
+        XCTAssertTrue(output.timedOut)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 6)
     }
 
     func testSubprocessReportsMissingExecutable() {

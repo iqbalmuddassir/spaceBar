@@ -13,6 +13,13 @@ struct TargetSize: Equatable {
 struct Measurer {
     let home: URL
     let docker: URL?
+    let dockerUsage: () -> DockerUsage
+
+    init(home: URL, docker: URL?, dockerUsage: (() -> DockerUsage)? = nil) {
+        self.home = home
+        self.docker = docker
+        self.dockerUsage = dockerUsage ?? { docker.map(SystemCommands.dockerUsage(docker:)) ?? DockerUsage() }
+    }
 
     func measure(_ target: Target) -> TargetSize {
         switch target.payload {
@@ -38,17 +45,14 @@ struct Measurer {
             let runtimes = SystemCommands.unusedSimulatorRuntimes()
             return TargetSize(bytes: runtimes.reduce(0) { $0 + $1.bytes }, itemCount: runtimes.count)
         case .dockerBuildCache:
-            return TargetSize(bytes: dockerUsage.buildCache)
+            return TargetSize(bytes: dockerUsage().buildCache)
         case .dockerImagesAndContainers:
-            return TargetSize(bytes: dockerUsage.imagesAndContainers)
+            return TargetSize(bytes: dockerUsage().imagesAndContainers)
         case .dockerVolumes:
-            return TargetSize(bytes: dockerUsage.volumes)
+            return TargetSize(bytes: dockerUsage().volumes)
         case .timeMachineSnapshots:
-            return TargetSize(bytes: SystemCommands.localSnapshotBytes())
+            let snapshots = SystemCommands.localSnapshots()
+            return TargetSize(bytes: snapshots.purgeableBytes, itemCount: snapshots.count)
         }
-    }
-
-    private var dockerUsage: DockerUsage {
-        docker.map(SystemCommands.dockerUsage(docker:)) ?? DockerUsage()
     }
 }

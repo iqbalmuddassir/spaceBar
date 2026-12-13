@@ -11,12 +11,22 @@ protocol CleanupEngine {
     func runningOwnerName(for target: Target) -> String?
 }
 
-struct LiveCleanupEngine: CleanupEngine {
+final class LiveCleanupEngine: CleanupEngine, @unchecked Sendable {
     let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
     let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true).standardizedFileURL
+    private let docker: URL?
+    private let dockerCache = DockerUsageCache()
+
+    init() {
+        docker = ToolLocator(home: home).url(for: "docker")
+    }
 
     private var measurer: Measurer {
-        Measurer(home: home, docker: ToolLocator(home: home).url(for: "docker"))
+        let docker = docker
+        let cache = dockerCache
+        return Measurer(home: home, docker: docker) {
+            cache.value { docker.map(SystemCommands.dockerUsage(docker:)) ?? DockerUsage() }
+        }
     }
 
     func discover() async -> [Target] {
@@ -30,6 +40,7 @@ struct LiveCleanupEngine: CleanupEngine {
     }
 
     func clean(_ target: Target, knownBytes: UInt64) async -> CleanReport {
+        dockerCache.invalidate()
         let cleaner = Cleaner(home: home, temporaryDirectory: temporaryDirectory, measurer: measurer)
         return await BackgroundWork.run(qos: .userInitiated) { cleaner.clean(target, knownBytes: knownBytes) }
     }
@@ -57,7 +68,8 @@ struct LiveCleanupEngine: CleanupEngine {
         await BackgroundWork.run(qos: .userInitiated) {
             items.filter { item in
                 let fileManager = FileManager.default
-                guard !fileManager.fileExists(atPath: item.original.path),
+                guard Self.isInTrash(item.trashed),
+                      !fileManager.fileExists(atPath: item.original.path),
                       fileManager.fileExists(atPath: item.trashed.path)
                 else { return false }
                 try? fileManager.createDirectory(
@@ -74,5 +86,34 @@ struct LiveCleanupEngine: CleanupEngine {
         return NSWorkspace.shared.runningApplications
             .first { $0.bundleIdentifier.map(target.ownerBundleIDs.contains) ?? false }?
             .localizedName
+    }
+
+    static func isInTrash(_ url: URL) -> Bool {
+        url.standardizedFileURL.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+    }
+}
+
+final class DockerUsageCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: (usage: DockerUsage, date: Date)?
+    private let lifetime: TimeInterval
+
+    init(lifetime: TimeInterval = 30) {
+        self.lifetime = lifetime
+    }
+
+    func value(_ load: () -> DockerUsage) -> DockerUsage {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached, Date().timeIntervalSince(cached.date) < lifetime {
+            return cached.usage
+        }
+        let usage = load()
+        cached = (usage, Date())
+        return usage
+    }
+
+    func invalidate() {
+        lock.withLock { cached = nil }
     }
 }

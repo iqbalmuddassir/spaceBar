@@ -13,6 +13,7 @@ struct SettingsScreen: View {
 
     @Environment(AppModel.self) private var model
     @State private var section: Section = .look
+    @State private var excludedOnAppear: Set<String> = []
 
     private func showMain() {
         model.screen = .main
@@ -40,6 +41,12 @@ struct SettingsScreen: View {
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .all)
+        }
+        .onAppear { excludedOnAppear = model.settings.excludedIDs }
+        .onDisappear {
+            if model.settings.excludedIDs != excludedOnAppear {
+                model.applyScanningChanges()
+            }
         }
     }
 }

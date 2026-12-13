@@ -46,7 +46,8 @@ extension Target {
         _ id: String,
         tier: DeleteTier = .rebuilds,
         autoSelect: Bool = true,
-        owners: [String] = []
+        owners: [String] = [],
+        payload: TargetPayload = .paths([])
     ) -> Target {
         TargetDefinition(
             id: id,
@@ -57,7 +58,7 @@ extension Target {
             autoSelect: autoSelect,
             owners: owners,
             source: .command(.emptyTrash)
-        ).resolved(with: .command(.emptyTrash))
+        ).resolved(with: payload)
     }
 }
 
@@ -68,7 +69,17 @@ final class FakeEngine: CleanupEngine, @unchecked Sendable {
     private var _reports: [String: CleanReport] = [:]
     private var _cleaned: [String] = []
     private var _measured: [String] = []
+    private var _discoverCount = 0
     var runningOwner: String?
+    var reviewFiles: [ReviewableFile] = []
+
+    var discoverCount: Int {
+        lock.withLock { _discoverCount }
+    }
+
+    func setTargets(_ targets: [Target]) {
+        lock.withLock { _targets = targets }
+    }
 
     init(targets: [Target], sizes: [String: TargetSize]) {
         _targets = targets
@@ -92,7 +103,10 @@ final class FakeEngine: CleanupEngine, @unchecked Sendable {
     }
 
     func discover() async -> [Target] {
-        lock.withLock { _targets }
+        lock.withLock {
+            _discoverCount += 1
+            return _targets
+        }
     }
 
     func measure(_ target: Target) async -> TargetSize {
@@ -114,7 +128,7 @@ final class FakeEngine: CleanupEngine, @unchecked Sendable {
     }
 
     func scan(_ category: ReviewCategory) async -> [ReviewableFile] {
-        []
+        reviewFiles
     }
 
     func moveToTrash(_ files: [ReviewableFile]) async -> [TrashedItem] {

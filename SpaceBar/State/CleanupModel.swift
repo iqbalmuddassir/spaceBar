@@ -31,7 +31,11 @@ struct CleanOutcome: Equatable {
     struct Failure: Equatable, Identifiable {
         let targetID: String
         let name: String
-        let message: String
+        let problem: CleanProblem
+
+        var message: String {
+            problem.message
+        }
 
         var id: String {
             targetID
@@ -127,6 +131,10 @@ final class CleanupModel {
         return now().timeIntervalSince(lastScan) > maxAge
     }
 
+    func markStale() {
+        lastScan = nil
+    }
+
     func refreshIfStale(maxAge: TimeInterval = 60) {
         guard activity == .idle, isStale(maxAge: maxAge) else { return }
         scan()
@@ -148,6 +156,7 @@ final class CleanupModel {
         guard !Task.isCancelled else { return }
         activity = .scanning(done: 0, total: targets.count)
         let measured = await measure(targets) { [weak self] done in
+            guard !Task.isCancelled else { return }
             self?.activity = .scanning(done: done, total: targets.count)
         }
         guard !Task.isCancelled else { return }
@@ -165,11 +174,13 @@ final class CleanupModel {
                 guard let target = pending.next() else { break }
                 group.addTask { await CleanupRow(target: target, measurement: engine.measure(target)) }
             }
-            for await row in group {
+            for await row in group where !Task.isCancelled {
                 results.append(row)
                 progress(results.count)
                 if let target = pending.next() {
-                    group.addTask { await CleanupRow(target: target, measurement: engine.measure(target)) }
+                    _ = group.addTaskUnlessCancelled {
+                        await CleanupRow(target: target, measurement: engine.measure(target))
+                    }
                 }
             }
         }
@@ -228,11 +239,11 @@ final class CleanupModel {
         let held = rows(in: .rebuilds).filter { overrides[$0.id] == nil && !isSelectedByDefault($0) }
         guard let first = held.first else { return nil }
         if held.count == 1 {
-            guard let recency = first.recency else {
-                return "\(first.target.name) is left off because its age is unknown."
-            }
             if !first.target.autoSelect {
                 return "\(first.target.name) is left off. Tick it if you want it cleaned."
+            }
+            guard let recency = first.recency else {
+                return "\(first.target.name) is left off because its age is unknown."
             }
             return "\(first.target.name) is left off. \(recency.phrase(now: now()))."
         }
@@ -245,7 +256,7 @@ final class CleanupModel {
 
     func clean(includingPermanent: Bool) async {
         isConfirming = false
-        let work = selection.filter { includingPermanent || $0.target.tier != .permanent }
+        let work = Self.ordered(selection.filter { includingPermanent || $0.target.tier != .permanent })
         guard !work.isEmpty, !isCleaning else { return }
         scanTask?.cancel()
         var result = CleanOutcome(date: now())
@@ -258,9 +269,22 @@ final class CleanupModel {
         await remeasure(work.map(\.target))
     }
 
+    static func ordered(_ work: [CleanupRow]) -> [CleanupRow] {
+        let emptiesTrash = { (row: CleanupRow) in row.target.payload == .command(.emptyTrash) }
+        return work.filter(emptiesTrash) + work.filter { !emptiesTrash($0) }
+    }
+
     func retryFailures() async {
         guard let failures = outcome?.failures, !failures.isEmpty else { return }
         let ids = Set(failures.map(\.targetID))
+        if failures.contains(where: { $0.problem == .changedSinceScan }) {
+            let fresh = await Dictionary(uniqueKeysWithValues: engine.discover().map { ($0.id, $0) })
+            rows = rows.compactMap { row in
+                guard ids.contains(row.id) else { return row }
+                guard let target = fresh[row.id] else { return nil }
+                return CleanupRow(target: target, measurement: row.measurement, problem: row.problem)
+            }
+        }
         overrides = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, ids.contains($0.id)) })
         outcome = nil
         await clean(includingPermanent: true)
@@ -272,7 +296,11 @@ final class CleanupModel {
         history.removeTrashed(Set(restored))
         outcome?.trashed.removeAll(where: restored.contains)
         outcome?.putBackFailed = restored.count < trashed.count
-        await remeasure(rows.filter { $0.target.tier == .trash }.map(\.target))
+        scan()
+    }
+
+    func forgetTrashed(_ items: Set<TrashedItem>) {
+        outcome?.trashed.removeAll(where: items.contains)
     }
 
     private func record(_ report: CleanReport, for row: CleanupRow, into outcome: inout CleanOutcome) {
@@ -283,7 +311,7 @@ final class CleanupModel {
             outcome.names.append(row.target.name)
         }
         if let problem = report.problem {
-            outcome.failures.append(.init(targetID: row.id, name: row.target.name, message: problem.message))
+            outcome.failures.append(.init(targetID: row.id, name: row.target.name, problem: problem))
             switch problem {
             case .needsFullDiskAccess: accessPrompt = .fullDiskAccess
             case .needsAutomation: accessPrompt = .automation
